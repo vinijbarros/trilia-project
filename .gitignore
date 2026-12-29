@@ -1,0 +1,12 @@
+/AGENTS.md
+/docs/ARCHITECTURE.md
+/docs/DECISIONS.md
+
+.env
+.env.*
+!.env.example
+/bin/
+/api
+/worker
+*.test
+*.out
