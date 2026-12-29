@@ -1,0 +1,14 @@
+.git
+.aws
+.agents
+.codex
+**/.env
+**/.env.*
+bin
+api
+worker
+**/*.test
+**/*.out
+docs
+AGENTS.md
+README.md
