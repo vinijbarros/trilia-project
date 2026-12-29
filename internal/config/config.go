@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	HTTPHost                                       string
 	HTTPPort                                       int
 	HTTPReadTimeout, HTTPWriteTimeout              time.Duration
 	MongoDBURI, MongoDBDatabase, MongoDBCollection string
@@ -30,6 +31,7 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return fallback
 	}
 	c := Config{
+		HTTPHost:          value("HTTP_HOST", "127.0.0.1"),
 		MongoDBURI:        value("MONGODB_URI", ""),
 		MongoDBDatabase:   value("MONGODB_DATABASE", "trilia"),
 		MongoDBCollection: value("MONGODB_COLLECTION", "orders"),
@@ -50,6 +52,9 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if !validName(c.RabbitMQQueue, 255) || strings.HasPrefix(c.RabbitMQQueue, "amq.") {
 		return Config{}, errors.New("invalid RABBITMQ_QUEUE")
+	}
+	if c.HTTPHost != "127.0.0.1" && c.HTTPHost != "0.0.0.0" {
+		return Config{}, errors.New("HTTP_HOST must be 127.0.0.1 or 0.0.0.0")
 	}
 	port, err := strconv.ParseUint(value("HTTP_PORT", "8080"), 10, 16)
 	if err != nil || port == 0 {
