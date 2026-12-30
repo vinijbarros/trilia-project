@@ -26,7 +26,7 @@ func (b *Broker) Publish(ctx context.Context, m orders.ProcessingMessage) error 
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	// Channel creation and socket writes can block beyond the caller's deadline.
+	// A abertura do canal e a escrita no socket podem bloquear além do prazo definido pelo chamador.
 	result := make(chan error, 1)
 	go func() {
 		defer func() { <-b.slots }()
@@ -73,7 +73,7 @@ func awaitConfirm(ctx context.Context, returns <-chan amqp.Return, confirms <-ch
 		if !ok || !ack.Ack {
 			return errors.New("publication not confirmed")
 		}
-		// RabbitMQ sends basic.return before basic.ack. Both may be buffered.
+		// O RabbitMQ envia basic.return antes de basic.ack. Ambos podem estar no buffer.
 		select {
 		case _, returned := <-returns:
 			if returned {

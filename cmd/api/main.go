@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"trilia/internal/api"
 	"trilia/internal/config"
 	"trilia/internal/mongodb"
 	"trilia/internal/rabbitmq"
@@ -50,9 +51,17 @@ func run(cfg config.Config, logger *slog.Logger) error {
 			logger.Error("RabbitMQ shutdown failed")
 		}
 	}()
+	routes := api.New(repo, broker, logger)
+	// Reserva parte do prazo de escrita para enviar a resposta após as operações de I/O.
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCtx, cancel := context.WithTimeout(r.Context(), cfg.HTTPWriteTimeout-cfg.HTTPWriteTimeout/10)
+		defer cancel()
+		routes.ServeHTTP(w, r.WithContext(requestCtx))
+	})
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
-		Handler:           http.NotFoundHandler(),
+		Handler:           handler,
+		MaxHeaderBytes:    16 << 10,
 		ReadTimeout:       cfg.HTTPReadTimeout,
 		ReadHeaderTimeout: cfg.HTTPReadTimeout,
 		WriteTimeout:      cfg.HTTPWriteTimeout,
@@ -66,12 +75,12 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
 	logger.Info("API started", "address", server.Addr)
+	var exitErr error
 	select {
 	case err := <-result:
 		return err
 	case <-broker.NotifyClose():
-		server.Close()
-		return errors.New("RabbitMQ connection lost")
+		exitErr = errors.New("RabbitMQ connection lost")
 	case <-ctx.Done():
 	}
 	stop()
@@ -86,5 +95,5 @@ func run(cfg config.Config, logger *slog.Logger) error {
 		return err
 	}
 	logger.Info("API stopped")
-	return nil
+	return exitErr
 }

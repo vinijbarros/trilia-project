@@ -1,8 +1,8 @@
 # Trilia — processamento assíncrono de pedidos
 
-O projeto terá uma API em Go para criar pedidos e um Worker para processá-los via RabbitMQ, com persistência no MongoDB.
+A API em Go grava pedidos no MongoDB e aguarda a confirmação de publicação do RabbitMQ. A consulta mostra o estado persistido. Nesta etapa o Worker declara as filas e aguarda um sinal, portanto os pedidos permanecem em CRIADO até a implementação do consumo.
 
-A API e o Worker já se conectam ao MongoDB, executam Ping e garantem o índice único de pedidos antes de iniciar. Ambos encerram a conexão ao parar. A API ainda responde 404 e o Worker aguarda um sinal. Ambos abrem uma conexão com RabbitMQ e declaram as filas. A rota de criação ainda não publica e o Worker ainda não inicia o consumo.
+**Uso local.** A API não autentica usuários nem verifica a titularidade dos pedidos. Não exponha o projeto diretamente à internet sem autenticação, autorização, TLS, limites de tráfego e gerenciamento de segredos. O UUID não é uma credencial.
 
 ## Execução com Docker Compose
 
@@ -18,19 +18,67 @@ Na primeira execução, aguarde o download e a inicialização dos serviços. Pa
 docker compose config --quiet
 docker compose ps
 docker compose logs --tail=30
-curl -i http://127.0.0.1:8080/orders
+curl -i http://127.0.0.1:8080/ready
 ```
 
 | Serviço | Resultado esperado |
 | --- | --- |
 | mongodb | healthy após autenticação do usuário da aplicação e ping |
 | message_broker | healthy com nó ativo e portas internas acessíveis |
-| api_service | Em execução, com HTTP 404 em localhost na porta 8080 |
+| api_service | Em execução, com HTTP 200 em /ready quando as dependências estão disponíveis |
 | worker_service | Em execução, aguardando sinal |
 
 Apenas a API publica uma porta no host, limitada a 127.0.0.1. Na rede do projeto, os endereços são `mongodb:27017` e `message_broker:5672`. Não há painel administrativo publicado. Para inspecionar o broker, use `docker compose exec message_broker rabbitmqctl list_users`. Os estados dos contêineres não comprovam o fluxo de pedidos.
 
 Para parar e remover os contêineres mantendo os volumes, execute `docker compose down`. Para recriá-los, repita o comando de inicialização. A opção `down -v` apaga os dados dos volumes.
+
+## Criar e consultar pedidos
+
+```bash
+curl -i http://127.0.0.1:8080/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"product":"Mechanical Keyboard","quantity":2}'
+```
+
+Após a inserção e a confirmação de publicação sem devolução, a API retorna HTTP 201 e o caminho da consulta no cabeçalho `Location`. Exemplo de resposta com o estado inicial:
+
+```json
+{"order_id":"f29c6c11-3ce0-4ce5-8f20-0840f3d88999","status":"CRIADO"}
+```
+
+Substitua o UUID pelo recebido na criação.
+
+```bash
+curl -i http://127.0.0.1:8080/orders/f29c6c11-3ce0-4ce5-8f20-0840f3d88999
+curl -i http://127.0.0.1:8080/health
+curl -i http://127.0.0.1:8080/ready
+```
+
+| Rota | Comportamento |
+| --- | --- |
+| POST /orders | Aceita um objeto JSON UTF-8 de até 16 KiB, somente com product e quantity, sem chaves repetidas ou conteúdo adicional. |
+| GET /orders/{order_id} | Retorna order_id, product, quantity, status e created_at em UTC. Exige UUID v4 canônico. |
+| GET /health | Retorna 200 se o processo atende requisições. |
+| GET /ready | Retorna 200 se o MongoDB responde ao Ping em até um segundo e a conexão AMQP consta como aberta. Não verifica a existência da fila nem o Worker. |
+
+Os erros da API usam o formato `{"error":"service unavailable"}`. Os códigos são 400 para entrada inválida, 404 para recurso ausente, 405 para método incorreto, 413 para corpo excessivo, 415 para mídia incompatível, 500 para falha interna e 503 para indisponibilidade ou publicação incerta.
+
+### Recuperar uma publicação pendente
+
+A inserção cria o campo interno `publication_pending: true`. A API tenta alterá-lo para false após a confirmação do broker. Se apenas essa última atualização falhar, a resposta ainda é 201 e o log registra a pendência. O campo não aparece nas respostas HTTP.
+
+Em caso de 503 ou desconexão, não repita automaticamente o POST. Ele gera um novo pedido. Verifique os logs da API e consulte as pendências no banco padrão do Compose.
+
+```bash
+docker compose logs --tail=100 api_service
+docker compose exec mongodb mongosh --quiet --eval '
+  const app = db.getSiblingDB(process.env.MONGO_INITDB_DATABASE);
+  app.auth("trilia", process.env.MONGO_APP_PASSWORD);
+  printjson(app.orders.find({publication_pending:true, status:"CRIADO"},
+    {_id:0,order_id:1,created_at:1}).sort({created_at:1}).limit(50).toArray())'
+```
+
+Se personalizou a coleção, substitua `app.orders` pela coleção configurada. Documentos antigos sem o campo exigem análise separada. O marcador pode continuar ativo após uma publicação bem-sucedida. Confira o estado do pedido, a fila, a DLQ e os logs antes de agir. Quando necessário, um operador deve republicar o evento descrito em Mensageria com o mesmo UUID e limpar a pendência somente após confirmar o roteamento e a publicação. Não há reenvio automático nem endpoint administrativo. Uma reentrega pode repetir trabalho, e a atualização condicional protege o estado final.
 
 ### Credenciais de desenvolvimento
 
@@ -66,7 +114,7 @@ set +a
 ./bin/worker
 ```
 
-Use Ctrl+C para encerrar cada processo. Para verificar a API, execute `curl -i http://127.0.0.1:8080/orders` em outro terminal. O resultado esperado nesta etapa é HTTP 404.
+Use Ctrl+C para encerrar cada processo. Para verificar a API, execute `curl -i http://127.0.0.1:8080/ready` em outro terminal. O resultado esperado é HTTP 200.
 
 ## Configuração
 

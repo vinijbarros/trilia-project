@@ -34,7 +34,7 @@ func TestRabbitMQIntegration(t *testing.T) {
 	defer ch.QueueDelete(dead, false, false, false)
 	defer ch.QueueDelete(queue, false, false, false)
 
-	// Verify concurrent publication without relying on delivery order.
+	// Verifica a publicação concorrente sem depender da ordem de entrega.
 	ids := map[string]bool{}
 	results := make(chan error, 16)
 	for i := 0; i < cap(results); i++ {
@@ -59,7 +59,7 @@ func TestRabbitMQIntegration(t *testing.T) {
 		}
 	}
 
-	// An invalid body must bypass the callback.
+	// Uma mensagem inválida não deve chegar à função de persistência.
 	if ch.PublishWithContext(ctx, "", queue, true, false, amqp.Publishing{Body: []byte("invalid"), DeliveryMode: amqp.Persistent}) != nil {
 		t.Fatal("fixture failed")
 	}
@@ -105,7 +105,7 @@ func TestRabbitMQIntegration(t *testing.T) {
 	if q, err := ch.QueueInspect(queue); err != nil || q.Messages != 0 {
 		t.Fatal("queue not drained")
 	}
-	// Cancellation during persistence must leave the delivery unacknowledged.
+	// Se houver cancelamento durante a persistência, a entrega deve ficar sem confirmação.
 	interrupted := orders.ProcessingMessage{OrderID: uuid.NewString(), Status: orders.StatusProcessing}
 	if err := b.Publish(ctx, interrupted); err != nil {
 		t.Fatal(err)

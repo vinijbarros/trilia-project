@@ -64,3 +64,8 @@ func New(input CreateInput) (Order, error) {
 func (s Status) CanTransitionTo(next Status) bool {
 	return s == StatusCreated && next == StatusProcessed
 }
+
+func ValidID(value string) bool {
+	id, err := uuid.Parse(value)
+	return err == nil && id.Version() == 4 && id.Variant() == uuid.RFC4122 && id.String() == value
+}

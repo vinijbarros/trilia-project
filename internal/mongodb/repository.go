@@ -33,11 +33,18 @@ func Open(ctx context.Context, uri, database, collection string) (*Repository, e
 	return repo, nil
 }
 
-func (r *Repository) initialize(ctx context.Context) error {
+func (r *Repository) Ping(ctx context.Context) error {
 	ping, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	if err := r.client.Ping(ping, nil); err != nil {
 		return failure(ping, "MongoDB ping failed")
+	}
+	return nil
+}
+
+func (r *Repository) initialize(ctx context.Context) error {
+	if err := r.Ping(ctx); err != nil {
+		return err
 	}
 	indexCtx, stop := context.WithTimeout(ctx, operationTimeout)
 	defer stop()
@@ -73,7 +80,11 @@ func (r *Repository) Insert(ctx context.Context, o orders.Order) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
-	_, err := r.collection.InsertOne(ctx, o)
+	document := struct {
+		orders.Order       `bson:",inline"`
+		PublicationPending bool `bson:"publication_pending"`
+	}{Order: o, PublicationPending: true}
+	_, err := r.collection.InsertOne(ctx, document)
 	if mongo.IsDuplicateKeyError(err) {
 		return orders.ErrDuplicate
 	}
@@ -117,4 +128,17 @@ func (r *Repository) MarkProcessed(ctx context.Context, id string) error {
 		return nil
 	}
 	return orders.ErrTransition
+}
+
+func (r *Repository) MarkPublished(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	result, err := r.collection.UpdateOne(ctx, bson.M{"order_id": id}, bson.M{"$set": bson.M{"publication_pending": false}})
+	if err != nil {
+		return failure(ctx, "publication marker update failed")
+	}
+	if result.MatchedCount == 0 {
+		return orders.ErrNotFound
+	}
+	return nil
 }

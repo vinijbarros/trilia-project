@@ -8,8 +8,8 @@ import (
 	"trilia/internal/orders"
 )
 
-// Consume acknowledges only after persist reports durable success.
-// The caller must honor cancellation and bound its persistence operations.
+// Consume confirma a entrega somente após a função persist concluir a gravação com sucesso.
+// Quem chama Consume deve respeitar o cancelamento e limitar o tempo das operações de persistência.
 func (b *Broker) Consume(ctx context.Context, logger *slog.Logger, persist func(context.Context, orders.ProcessingMessage) error) error {
 	if persist == nil {
 		return errors.New("missing persistence callback")

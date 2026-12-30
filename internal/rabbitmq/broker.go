@@ -32,7 +32,7 @@ func open(ctx context.Context, url, queue, dead string) (*Broker, error) {
 			if err != nil {
 				return nil, err
 			}
-			// Bound the AMQP handshake and synchronous topology RPCs too.
+			// O prazo também abrange a negociação AMQP e as chamadas síncronas de configuração das filas.
 			stop = context.AfterFunc(ctx, func() { socket.Close() })
 			return socket, nil
 		},
@@ -77,4 +77,8 @@ func (b *Broker) Close(limit time.Duration) error {
 		return errors.New("RabbitMQ shutdown failed")
 	}
 	return nil
+}
+
+func (b *Broker) Connected() bool {
+	return !b.conn.IsClosed()
 }

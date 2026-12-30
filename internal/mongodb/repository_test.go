@@ -70,6 +70,9 @@ func TestRepositoryIntegration(t *testing.T) {
 	if err != nil || raw.Lookup("created_at").Type != bson.TypeDateTime || raw.Lookup("quantity").Type != bson.TypeInt64 {
 		t.Fatal("unexpected BSON types")
 	}
+	if !raw.Lookup("publication_pending").Boolean() {
+		t.Fatal("missing pending marker")
+	}
 	results := make(chan error, 8)
 	for i := 0; i < cap(results); i++ {
 		go func() { results <- r.MarkProcessed(ctx, id) }()
@@ -78,6 +81,13 @@ func TestRepositoryIntegration(t *testing.T) {
 		if err := <-results; err != nil {
 			t.Error(err)
 		}
+	}
+	if err := r.MarkPublished(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = r.collection.FindOne(ctx, bson.M{"order_id": id}).Raw()
+	if err != nil || raw.Lookup("publication_pending").Boolean() {
+		t.Fatal("pending marker not cleared")
 	}
 	o.Status = orders.StatusProcessed
 	if got, err := r.FindByID(ctx, id); err != nil || got != o {
