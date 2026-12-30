@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"trilia/internal/config"
+	"trilia/internal/mongodb"
 )
 
 func main() {
@@ -30,6 +31,15 @@ func main() {
 func run(cfg config.Config, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	repo, err := mongodb.Open(ctx, cfg.MongoDBURI, cfg.MongoDBDatabase, cfg.MongoDBCollection)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := repo.Close(cfg.ShutdownTimeout); err != nil {
+			logger.Error("MongoDB shutdown failed", "error", err)
+		}
+	}()
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
 		Handler:           http.NotFoundHandler(),

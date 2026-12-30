@@ -2,7 +2,7 @@
 
 O projeto terá uma API em Go para criar pedidos e um Worker para processá-los via RabbitMQ, com persistência no MongoDB.
 
-A infraestrutura local usa Docker Compose. A API e o Worker ainda são provisórios. Ambos validam a configuração, emitem logs JSON e tratam SIGINT e SIGTERM. A API responde 404 a todas as rotas e o Worker aguarda um sinal. Os executáveis ainda não abrem conexões com MongoDB ou RabbitMQ nem processam pedidos.
+A API e o Worker já se conectam ao MongoDB, executam Ping e garantem o índice único de pedidos antes de iniciar. Ambos encerram a conexão ao parar. A API ainda responde 404 e o Worker aguarda um sinal. A rota de criação e a integração com RabbitMQ ainda estão pendentes.
 
 ## Execução com Docker Compose
 
@@ -42,17 +42,17 @@ A criação de usuários ocorre em volumes novos. Alterar as variáveis depois n
 
 ## Execução direta dos binários
 
-Use Go 1.22 ou superior. A partir da raiz do projeto, compile os dois executáveis com Bash.
+Use Go 1.25 ou superior e um MongoDB acessível com permissão para criar índices. O MongoDB do Compose não publica porta no host. Para executar fora do Compose, ajuste MONGODB_URI em uma cópia local de .env.example e carregue essa cópia. A partir da raiz do projeto, compile os dois executáveis com Bash.
 
 ```bash
 go build -o bin/ ./cmd/...
 ```
 
-Em um terminal, carregue o exemplo local sem credenciais e inicie a API.
+Em um terminal, carregue o arquivo local ajustado e inicie a API.
 
 ```bash
 set -a
-source .env.example
+source .env
 set +a
 ./bin/api
 ```
@@ -61,7 +61,7 @@ Em outro terminal, inicie o Worker.
 
 ```bash
 set -a
-source .env.example
+source .env
 set +a
 ./bin/worker
 ```
@@ -87,11 +87,11 @@ Os dois processos leem o mesmo conjunto de variáveis de ambiente na inicializa�
 | SHUTDOWN_TIMEOUT | 10s | Prazo para encerrar o servidor HTTP |
 | LOG_LEVEL | INFO | DEBUG, INFO, WARN ou ERROR, sem distinção de maiúsculas |
 
-Os padrões se aplicam somente a variáveis ausentes. Valores vazios ou inválidos interrompem a inicialização com código 1. Use durações positivas com unidade, como `500ms` ou `5s`. Os nomes de banco, coleção e fila aceitam letras ASCII, dígitos, hífen, sublinhado e, quando permitido, ponto. A validação das URLs é sintática e parcial. A autenticação e a disponibilidade dos serviços serão verificadas na etapa de integração.
+Os padrões se aplicam somente a variáveis ausentes. Valores vazios ou inválidos interrompem a inicialização com código 1. Use durações positivas com unidade, como `500ms` ou `5s`. Os nomes de banco, coleção e fila aceitam letras ASCII, dígitos, hífen, sublinhado e, quando permitido, ponto. A validação das URLs é sintática e parcial. O Ping e a criação do índice verificam o acesso ao MongoDB na inicialização.
 
 ## Organização e verificação
 
-Os pontos de entrada ficam em `cmd/api` e `cmd/worker`. O pacote `internal/config` concentra a configuração e os testes unitários. O módulo usa apenas a biblioteca padrão do Go.
+Os pontos de entrada ficam em `cmd/api` e `cmd/worker`. O pacote `internal/config` concentra a configuração e os testes unitários. O domínio em `internal/orders` usa google/uuid e a persistência em `internal/mongodb` usa o driver oficial v2.
 
 ```bash
 gofmt -w cmd internal
@@ -100,3 +100,20 @@ go build ./...
 go test ./...
 go vet ./...
 ```
+
+## Domínio e persistência
+
+A entrada de criação contém apenas `product` e `quantity`. O nome deve ter de 1 a 200 pontos de código Unicode após a remoção dos espaços externos. A quantidade deve ser um inteiro positivo de 64 bits. O servidor gera o UUID v4, o status CRIADO e a data UTC. O MongoDB armazena `created_at` como BSON Date, um inteiro de 64 bits com os milissegundos desde 1970-01-01T00:00:00Z. O domínio trunca o instante para essa precisão antes de gravar.
+
+A conclusão usa uma atualização atômica de CRIADO para PROCESSADO. PROCESSANDO pertence à futura mensagem. Repetir a conclusão de um pedido já processado resulta em sucesso sem alterar o documento.
+
+## Teste de integração com MongoDB
+
+Por padrão, `go test ./...` pula o teste que exige MongoDB. Com o ambiente Compose em execução e Go instalado em Linux, execute na raiz do projeto.
+
+```bash
+CGO_ENABLED=0 go test -c -o bin/mongodb.test ./internal/mongodb
+docker compose run --rm --no-deps -e MONGO_INTEGRATION=1 -v "$PWD/bin/mongodb.test:/mongodb.test:ro" --entrypoint /mongodb.test api_service -test.v
+```
+
+O teste usa uma coleção temporária com UUID no banco configurado e a remove ao terminar. Verifica o índice, os tipos BSON, a consulta, os erros de domínio, as conclusões concorrentes e a proteção contra estados inesperados.
