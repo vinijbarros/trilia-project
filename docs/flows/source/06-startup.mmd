@@ -1,0 +1,7 @@
+flowchart TD
+ A[Carregar configuração] --> B[Conectar ao MongoDB] --> C{Ping bem-sucedido?}
+ C -->|Não| D[Encerrar com erro]
+ C -->|Sim| E{Índice único disponível?}
+ E -->|Não| D
+ E -->|Sim| F[Conectar ao RabbitMQ e declarar filas]
+ F --> G[Iniciar aplicação] --> H[Aguardar SIGINT ou SIGTERM] --> I[Encerrar conexões]

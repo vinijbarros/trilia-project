@@ -1,0 +1,13 @@
+flowchart TD
+ A[API Go] -->|Persistente e mandatory| E[Exchange padrão]
+ E --> Q[(orders.processing)]
+ Q -->|Confirmação| A
+ Q -->|Prefetch 1| W[Worker Go]
+ W --> V{Mensagem válida?}
+ V -->|Não| D[(orders.dead-letter)]
+ V -->|Sim| P[Gravar PROCESSANDO, aguardar e concluir] --> R{Persistência concluída?}
+ R -->|Sim| K[ACK]
+ R -->|Erro permanente| D
+ R -->|Erro transitório| T{Restam tentativas?}
+ T -->|Sim| Q
+ T -->|Não| D

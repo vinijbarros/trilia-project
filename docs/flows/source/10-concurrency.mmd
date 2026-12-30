@@ -1,0 +1,11 @@
+flowchart TD
+ A[Requisição A] --> C1[Canal 1]
+ B[Requisição B] --> C2[Canal 2]
+ C[Requisição C] --> C3[Canal 3]
+ C1 --> X[Conexão AMQP compartilhada]
+ C2 --> X
+ C3 --> X
+ X --> R[(RabbitMQ)]
+ R -.->|Confirmação A| C1
+ R -.->|Confirmação B| C2
+ R -.->|Confirmação C| C3

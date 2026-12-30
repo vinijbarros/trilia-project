@@ -1,0 +1,50 @@
+sequenceDiagram
+    participant C as Cliente
+    participant A as API em Go
+    participant M as MongoDB
+    participant R as RabbitMQ
+    participant W as Worker em Go
+    participant D as orders.dead-letter
+    C->>A: POST /orders
+    A->>M: Insere CRIADO e publication_pending=true
+    M-->>A: Confirma a inserção
+    A->>R: Publica order_id e PROCESSANDO
+    alt Mensagem encaminhada à fila e publicação confirmada
+        R-->>A: Confirmação positiva sem devolução
+        A->>M: Tenta definir publication_pending=false
+        A-->>C: 201 com order_id e status CRIADO
+    else Devolução, rejeição ou tempo de espera esgotado
+        A-->>C: 503 se a conexão estiver ativa
+    end
+    opt Entrega da mensagem independentemente do resultado HTTP
+        R->>W: Entrega via orders.processing
+        W->>W: Valida JSON, UUID v4 e PROCESSANDO
+        alt Evento válido e pedido existente
+            W->>M: Consulta por order_id
+            alt CRIADO
+                W->>M: Grava PROCESSANDO e prazo se ainda CRIADO
+            else PROCESSANDO
+                W->>W: Retoma a simulação
+            else PROCESSADO
+                W->>W: Reconhece duplicata concluída
+            end
+            opt Pedido em processamento
+                W->>W: Espera cancelável de dois segundos
+                W->>M: Conclui somente se PROCESSANDO
+            end
+            M-->>W: PROCESSADO confirmado
+            W->>R: ACK
+        else Falha transitória
+            W->>R: Rejeita com reenvio
+            R->>R: Até duas reentregas com atraso
+            opt Limite excedido
+                R->>D: Encaminha mensagem
+            end
+        else Entrada inválida ou falha permanente
+            W->>R: Rejeita sem reenvio
+            R->>D: Encaminha mensagem
+        end
+    end
+    loop A cada dez segundos
+        W->>M: Conclui simulações vencidas há pelo menos dez segundos
+    end

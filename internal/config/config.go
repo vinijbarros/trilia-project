@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	HTTPHost                                       string
 	HTTPPort                                       int
 	HTTPReadTimeout, HTTPWriteTimeout              time.Duration
 	MongoDBURI, MongoDBDatabase, MongoDBCollection string
@@ -30,11 +31,12 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 		return fallback
 	}
 	c := Config{
+		HTTPHost:          value("HTTP_HOST", "127.0.0.1"),
 		MongoDBURI:        value("MONGODB_URI", ""),
 		MongoDBDatabase:   value("MONGODB_DATABASE", "trilia"),
 		MongoDBCollection: value("MONGODB_COLLECTION", "orders"),
 		RabbitMQURL:       value("RABBITMQ_URL", ""),
-		RabbitMQQueue:     value("RABBITMQ_QUEUE", "orders"),
+		RabbitMQQueue:     value("RABBITMQ_QUEUE", "orders.processing"),
 	}
 	if !validURL(c.MongoDBURI, "mongodb", "mongodb+srv") {
 		return Config{}, errors.New("MONGODB_URI requires a valid MongoDB URL")
@@ -48,8 +50,11 @@ func load(lookup func(string) (string, bool)) (Config, error) {
 	if !validName(c.MongoDBCollection, 170) || strings.HasPrefix(c.MongoDBCollection, "system.") {
 		return Config{}, errors.New("invalid MONGODB_COLLECTION")
 	}
-	if !validName(c.RabbitMQQueue, 255) || strings.HasPrefix(c.RabbitMQQueue, "amq.") {
+	if c.RabbitMQQueue == "orders.dead-letter" || !validName(c.RabbitMQQueue, 255) || strings.HasPrefix(c.RabbitMQQueue, "amq.") {
 		return Config{}, errors.New("invalid RABBITMQ_QUEUE")
+	}
+	if c.HTTPHost != "127.0.0.1" && c.HTTPHost != "0.0.0.0" {
+		return Config{}, errors.New("HTTP_HOST must be 127.0.0.1 or 0.0.0.0")
 	}
 	port, err := strconv.ParseUint(value("HTTP_PORT", "8080"), 10, 16)
 	if err != nil || port == 0 {
