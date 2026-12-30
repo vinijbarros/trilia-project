@@ -20,7 +20,7 @@ func TestDefaults(t *testing.T) {
 	want := Config{
 		HTTPHost: "127.0.0.1", HTTPPort: 8080, HTTPReadTimeout: 5 * time.Second, HTTPWriteTimeout: 10 * time.Second,
 		MongoDBURI: env["MONGODB_URI"], MongoDBDatabase: "trilia", MongoDBCollection: "orders",
-		RabbitMQURL: env["RABBITMQ_URL"], RabbitMQQueue: "orders",
+		RabbitMQURL: env["RABBITMQ_URL"], RabbitMQQueue: "orders.processing",
 		WorkerProcessingDelay: 2 * time.Second, ShutdownTimeout: 10 * time.Second, LogLevel: slog.LevelInfo,
 	}
 	if got != want {
@@ -64,7 +64,7 @@ func TestInvalidConfiguration(t *testing.T) {
 		"MONGODB_DATABASE":   {"", "a.b", strings.Repeat("x", 64)},
 		"MONGODB_COLLECTION": {" ", "system.users", "a$b"},
 		"RABBITMQ_URL":       {"", "amqp://:123", "amqp://host:65536", "amqp://user:secret@host/%zz", "amqp://host/a/b", "amqp://host?x=%zz", "http://host"},
-		"RABBITMQ_QUEUE":     {"", "amq.test", strings.Repeat("q", 256)},
+		"RABBITMQ_QUEUE":     {"", "orders.dead-letter", "amq.test", strings.Repeat("q", 256)},
 	} {
 		t.Run(key, func(t *testing.T) {
 			for i, v := range values {

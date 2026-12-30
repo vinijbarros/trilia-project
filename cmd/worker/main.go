@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -9,6 +10,7 @@ import (
 
 	"trilia/internal/config"
 	"trilia/internal/mongodb"
+	"trilia/internal/rabbitmq"
 )
 
 func main() {
@@ -36,8 +38,21 @@ func run(cfg config.Config, logger *slog.Logger) error {
 			logger.Error("MongoDB shutdown failed", "error", err)
 		}
 	}()
+	broker, err := rabbitmq.Open(ctx, cfg.RabbitMQURL, cfg.RabbitMQQueue)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := broker.Close(cfg.ShutdownTimeout); err != nil {
+			logger.Error("RabbitMQ shutdown failed")
+		}
+	}()
 	logger.Info("worker started")
-	<-ctx.Done()
+	select {
+	case <-broker.NotifyClose():
+		return errors.New("RabbitMQ connection lost")
+	case <-ctx.Done():
+	}
 	logger.Info("worker stopped")
 	return nil
 }

@@ -2,7 +2,7 @@
 
 O projeto terá uma API em Go para criar pedidos e um Worker para processá-los via RabbitMQ, com persistência no MongoDB.
 
-A API e o Worker já se conectam ao MongoDB, executam Ping e garantem o índice único de pedidos antes de iniciar. Ambos encerram a conexão ao parar. A API ainda responde 404 e o Worker aguarda um sinal. A rota de criação e a integração com RabbitMQ ainda estão pendentes.
+A API e o Worker já se conectam ao MongoDB, executam Ping e garantem o índice único de pedidos antes de iniciar. Ambos encerram a conexão ao parar. A API ainda responde 404 e o Worker aguarda um sinal. Ambos abrem uma conexão com RabbitMQ e declaram as filas. A rota de criação ainda não publica e o Worker ainda não inicia o consumo.
 
 ## Execução com Docker Compose
 
@@ -42,7 +42,7 @@ A criação de usuários ocorre em volumes novos. Alterar as variáveis depois n
 
 ## Execução direta dos binários
 
-Use Go 1.25 ou superior e um MongoDB acessível com permissão para criar índices. O MongoDB do Compose não publica porta no host. Para executar fora do Compose, ajuste MONGODB_URI em uma cópia local de .env.example e carregue essa cópia. A partir da raiz do projeto, compile os dois executáveis com Bash.
+Use Go 1.25 ou superior e acesso ao RabbitMQ 4.3 e a um MongoDB com permissão para criar índices. O MongoDB do Compose não publica porta no host. Para executar fora do Compose, ajuste MONGODB_URI e RABBITMQ_URL em uma cópia local de .env.example e carregue essa cópia. A partir da raiz do projeto, compile os dois executáveis com Bash.
 
 ```bash
 go build -o bin/ ./cmd/...
@@ -82,7 +82,7 @@ Os dois processos leem o mesmo conjunto de variáveis de ambiente na inicializa�
 | MONGODB_DATABASE | trilia | Até 63 caracteres, sem ponto |
 | MONGODB_COLLECTION | orders | Até 170 caracteres, sem prefixo system. |
 | RABBITMQ_URL | Obrigatória | amqp ou amqps, com um único host |
-| RABBITMQ_QUEUE | orders | Até 255 caracteres, sem prefixo amq. |
+| RABBITMQ_QUEUE | orders.processing | Até 255 caracteres, sem prefixo amq. e diferente de orders.dead-letter |
 | WORKER_PROCESSING_DELAY | 2s | Duração reservada para a futura simulação |
 | SHUTDOWN_TIMEOUT | 10s | Prazo para encerrar o servidor HTTP |
 | LOG_LEVEL | INFO | DEBUG, INFO, WARN ou ERROR, sem distinção de maiúsculas |
@@ -117,3 +117,28 @@ docker compose run --rm --no-deps -e MONGO_INTEGRATION=1 -v "$PWD/bin/mongodb.te
 ```
 
 O teste usa uma coleção temporária com UUID no banco configurado e a remove ao terminar. Verifica o índice, os tipos BSON, a consulta, os erros de domínio, as conclusões concorrentes e a proteção contra estados inesperados.
+
+## Mensageria
+
+O pacote `internal/rabbitmq` usa amqp091-go e a exchange padrão. O contrato JSON de publicação contém apenas os campos abaixo. O consumidor valida o UUID v4 canônico, o status e o limite de 1 KiB.
+
+```json
+{"order_id":"f29c6c11-3ce0-4ce5-8f20-0840f3d88999","status":"PROCESSANDO"}
+```
+
+- A publicação persistente em `orders.processing` exige confirmação positiva sem devolução. O prazo de cinco segundos inclui a espera por uma das oito vagas de publicação. Timeout significa resultado incerto.
+- O consumidor usa prefetch 1 e só confirma após o retorno bem-sucedido da função de persistência. Cancelamentos deixam a mensagem sem confirmação.
+- Entradas inválidas, pedidos ausentes e transições inválidas seguem para `orders.dead-letter`. Outras falhas de persistência permitem até duas reentregas após a tentativa inicial, com atrasos de 1 e 2 segundos. O broker encaminha falhas esgotadas à mesma DLQ.
+- A conexão perdida interrompe o processo. O Compose tenta reiniciá-lo até três vezes em caso de falha. Se necessário, restabeleça o broker e execute `docker compose up -d`.
+- As filas de quorum são duráveis. O ambiente local possui um único nó. A confirmação do broker não comprova processamento, e uma entrega pode se repetir. A inserção MongoDB e a publicação continuam independentes.
+
+Confira as filas com `docker compose exec message_broker rabbitmqctl list_queues name messages consumers`. Se já existir um arquivo .env com RABBITMQ_QUEUE=orders, remova essa definição ou atualize para orders.processing. Não há migração automática. Antes de reenviar uma mensagem da DLQ, investigue a causa e confira o estado do pedido. Preserve o identificador original.
+
+### Teste de integração com RabbitMQ
+
+Com o Compose em execução e Go instalado em Linux, execute na raiz do projeto. O teste cria filas temporárias com nomes aleatórios e usa uma função de teste para representar o resultado da persistência.
+
+```bash
+CGO_ENABLED=0 go test -c -o bin/rabbitmq.test ./internal/rabbitmq
+docker compose run --rm --no-deps -e RABBITMQ_INTEGRATION=1 -v "$PWD/bin/rabbitmq.test:/rabbitmq.test:ro" --entrypoint /rabbitmq.test api_service -test.v -test.timeout=40s
+```

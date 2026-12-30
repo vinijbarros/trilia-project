@@ -13,6 +13,7 @@ import (
 
 	"trilia/internal/config"
 	"trilia/internal/mongodb"
+	"trilia/internal/rabbitmq"
 )
 
 func main() {
@@ -40,6 +41,15 @@ func run(cfg config.Config, logger *slog.Logger) error {
 			logger.Error("MongoDB shutdown failed", "error", err)
 		}
 	}()
+	broker, err := rabbitmq.Open(ctx, cfg.RabbitMQURL, cfg.RabbitMQQueue)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := broker.Close(cfg.ShutdownTimeout); err != nil {
+			logger.Error("RabbitMQ shutdown failed")
+		}
+	}()
 	server := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
 		Handler:           http.NotFoundHandler(),
@@ -59,6 +69,9 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	select {
 	case err := <-result:
 		return err
+	case <-broker.NotifyClose():
+		server.Close()
+		return errors.New("RabbitMQ connection lost")
 	case <-ctx.Done():
 	}
 	stop()
