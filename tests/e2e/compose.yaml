@@ -1,0 +1,10 @@
+services:
+  api_service:
+    ports: !override
+      - "127.0.0.1::8080"
+  mongodb:
+    ports:
+      - "127.0.0.1::27017"
+  message_broker:
+    ports:
+      - "127.0.0.1::5672"

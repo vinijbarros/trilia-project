@@ -139,15 +139,61 @@ Os padrões se aplicam somente a variáveis ausentes. Valores vazios ou inválid
 
 ## Organização e verificação
 
-Os pontos de entrada ficam em `cmd/api` e `cmd/worker`. O pacote `internal/config` concentra a configuração e os testes unitários. O domínio em `internal/orders` usa google/uuid e a persistência em `internal/mongodb` usa o driver oficial v2.
+Os pontos de entrada ficam em `cmd/api` e `cmd/worker`. O pacote `internal/config` concentra a configuração. Os testes unitários ficam próximos ao código de cada pacote. O domínio em `internal/orders` usa google/uuid e a persistência em `internal/mongodb` usa o driver oficial v2.
+
+### Testes unitários e qualidade
+
+Na raiz do projeto, com Go 1.25 ou superior, execute os comandos abaixo. O detector de corridas exige uma plataforma compatível, CGO e compilador C. A suíte padrão dispensa Docker quando as variáveis de integração não estão habilitadas.
 
 ```bash
-gofmt -w cmd internal
-go mod tidy
+gofmt -w cmd internal tests
+go vet ./...
 go build ./...
 go test ./...
-go vet ./...
+go test -race ./...
+go test -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
 ```
+
+Os testes usam testing, httptest e o relógio virtual de testing/synctest. A criação é exercitada pelos handlers, incluindo a espera pela confirmação do broker. O perfil padrão inclui os pontos de entrada cmd, mas não instrumenta processos do Docker.
+
+### Verificação rápida da API em execução
+
+Com Bash, Go e os quatro serviços ativos, execute:
+
+```bash
+./scripts/smoke-test.sh
+```
+
+O script usa `http://127.0.0.1:8080` por padrão. Para outra porta, use `API_URL=http://127.0.0.1:9090 ./scripts/smoke-test.sh`. Não requer curl ou jq. **Cria um pedido de teste e o mantém no ambiente indicado.** Use somente em ambientes de teste ou desenvolvimento.
+
+O teste espera até 15 segundos por /health e /ready, exige HTTP 201, valida o UUID e CRIADO e consulta o pedido a cada 150 ms por até 20 segundos. Verifica os dados persistidos e o estado PROCESSADO. Cada chamada HTTP tem prazo máximo de 10 segundos. O comando falha com código diferente de zero se o prazo expirar ou o contrato de criação estiver incorreto. Uma fila já congestionada pode ultrapassar o prazo.
+
+### Fluxo completo com falhas em ambiente isolado
+
+Para testar sem criar pedidos no ambiente atual, use Go e Docker local com Compose que suporte `!override` e `--wait` (validado em Linux com Compose v5.8.1). Execute:
+
+```bash
+go vet -tags=e2e ./tests/e2e
+go test -tags=e2e -run '^TestCompose$' -count=1 -timeout=8m -v ./tests/e2e
+```
+
+O teste cria um projeto Compose com UUID, credenciais aleatórias, rede e volumes próprios. O arquivo `tests/e2e/compose.yaml` publica API, MongoDB e RabbitMQ em portas temporárias de 127.0.0.1 apenas nesse projeto. O ambiente de desenvolvimento mantém as portas originais. A execução precisa de espaço e memória para outra instância dos quatro serviços.
+
+A suíte verifica o fluxo HTTP, entrada inválida, quatro criações concorrentes enquanto o Worker está parado, persistência da fila após reinício do broker, interrupção com prazo de 300 ms, reentrega e indisponibilidade do MongoDB. Após restaurar o broker, recria explicitamente API e Worker. Para exercitar a recuperação manual, remove a fila isolada, exige 503, consulta a pendência, republica com o mesmo UUID, limpa o marcador após confirmação e envia uma duplicata. Verifica o documento final, a contagem de pedidos e o esvaziamento das filas.
+
+A limpeza automática remove somente os contêineres, a rede e os volumes do projeto de teste. Se houver encerramento forçado do processo de teste, confira o nome `trilia-test-<uuid>` registrado na saída antes de remover recursos remanescentes. Nunca execute `down -v` no projeto de desenvolvimento para limpar testes.
+
+### Cobertura com integrações
+
+Os testes de MongoDB e RabbitMQ abaixo são optativos. Se os serviços de teste já estiverem acessíveis ao processo Go, exporte `MONGODB_URI`, `MONGODB_DATABASE` e `RABBITMQ_URL` para esse ambiente e execute em Bash:
+
+```bash
+MONGO_INTEGRATION=1 RABBITMQ_INTEGRATION=1 go test -count=1 -timeout=60s -coverprofile=coverage-integration.out ./...
+go tool cover -func=coverage-integration.out
+```
+
+Use conexões de teste com permissão para criar e remover as coleções e filas temporárias. As portas de dados do Compose padrão são internas. Para testar na rede do Compose sem publicá-las no host, use os comandos individuais a seguir. Os testes E2E têm tag própria e ficam fora desses dois perfis.
 
 ## Domínio e persistência
 
@@ -174,7 +220,7 @@ O teste usa uma coleção temporária com UUID no banco configurado e a remove a
 
 ## Mensageria
 
-O pacote `internal/rabbitmq` usa amqp091-go e a exchange padrão. O contrato JSON de publicação contém apenas os campos abaixo. O consumidor valida o UUID v4 canônico, o status e o limite de 1 KiB.
+O pacote `internal/rabbitmq` usa amqp091-go e a exchange padrão. O contrato JSON de publicação contém apenas os campos abaixo. O consumidor valida o UUID v4 canônico, o status, o UTF-8 e o limite de 1 KiB. Rejeita chaves de contrato repetidas ou com capitalização diferente e tolera metadados adicionais.
 
 ```json
 {"order_id":"f29c6c11-3ce0-4ce5-8f20-0840f3d88999","status":"PROCESSANDO"}
