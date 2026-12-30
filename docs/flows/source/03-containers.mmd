@@ -1,0 +1,11 @@
+flowchart TB
+ C[Cliente HTTP]
+ subgraph Docker Compose
+ A[API Go] -->|27017| M[(MongoDB 8.0)]
+ W[Worker Go] -->|27017| M
+ A -->|5672| R[RabbitMQ 4.3]
+ W -->|5672| R
+ M --> V[(mongo_data)]
+ R --> Q[(rabbit_data)]
+ end
+ C -->|127.0.0.1:8080| A

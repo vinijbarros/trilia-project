@@ -1,0 +1,7 @@
+flowchart TD
+ A[Receber pedido] --> B{Inserção confirmada?}
+ B -->|Não| C[HTTP 503]
+ B -->|Sim| D[Pedido CRIADO com publicação pendente]
+ D --> E{Publicação confirmada e roteada?}
+ E -->|Sim| F[Tentar limpar marcador] --> G[HTTP 201]
+ E -->|Não| H[HTTP 503 se conectado] --> I[Preservar pedido] --> J[Reconciliação manual]

@@ -1,0 +1,21 @@
+sequenceDiagram
+ participant A as API
+ participant P as Publicador
+ participant R as RabbitMQ
+ A->>P: Publicar
+ P->>P: Validar mensagem
+ P->>P: Abrir canal exclusivo
+ P->>R: Habilitar confirmações
+ P->>R: Publicar mensagem persistente
+ alt Publicação aceita e roteada
+ R-->>P: ACK
+ P-->>A: Sucesso
+ else Mensagem sem rota
+ R-->>P: Basic.Return
+ P-->>A: Erro de roteamento
+ else Publicação rejeitada
+ R-->>P: NACK
+ P-->>A: Erro de publicação
+ else Tempo esgotado
+ P-->>A: Resultado incerto
+ end

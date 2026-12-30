@@ -43,6 +43,7 @@ type Order struct {
 type OrderRepository interface {
 	Insert(context.Context, Order) error
 	FindByID(context.Context, string) (Order, error)
+	StartProcessing(context.Context, string, time.Duration) error
 	MarkProcessed(context.Context, string) error
 }
 
@@ -62,7 +63,7 @@ func New(input CreateInput) (Order, error) {
 }
 
 func (s Status) CanTransitionTo(next Status) bool {
-	return s == StatusCreated && next == StatusProcessed
+	return (s == StatusCreated && next == StatusProcessing) || (s == StatusProcessing && next == StatusProcessed)
 }
 
 func ValidID(value string) bool {

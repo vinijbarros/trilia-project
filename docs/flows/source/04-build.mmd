@@ -1,0 +1,5 @@
+flowchart LR
+ A[Código Go] --> B[golang:1.27-alpine]
+ B --> C[Binário estático] --> D[scratch]
+ B --> E[Certificados CA] --> D
+ D --> F[Contêiner sem root]

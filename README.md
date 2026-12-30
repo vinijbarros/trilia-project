@@ -1,6 +1,6 @@
 # Trilia — processamento assíncrono de pedidos
 
-A API em Go grava pedidos no MongoDB e aguarda a confirmação de publicação do RabbitMQ. A consulta mostra o estado persistido. Nesta etapa o Worker declara as filas e aguarda um sinal, portanto os pedidos permanecem em CRIADO até a implementação do consumo.
+A API em Go grava pedidos no MongoDB e aguarda a confirmação de publicação do RabbitMQ. A consulta mostra o estado persistido. O Worker consome a fila orders.processing e grava PROCESSANDO antes de simular dois segundos de trabalho e concluir o pedido como PROCESSADO.
 
 **Uso local.** A API não autentica usuários nem verifica a titularidade dos pedidos. Não exponha o projeto diretamente à internet sem autenticação, autorização, TLS, limites de tráfego e gerenciamento de segredos. O UUID não é uma credencial.
 
@@ -26,7 +26,7 @@ curl -i http://127.0.0.1:8080/ready
 | mongodb | healthy após autenticação do usuário da aplicação e ping |
 | message_broker | healthy com nó ativo e portas internas acessíveis |
 | api_service | Em execução, com HTTP 200 em /ready quando as dependências estão disponíveis |
-| worker_service | Em execução, aguardando sinal |
+| worker_service | Um consumidor ativo em orders.processing por instância |
 
 Apenas a API publica uma porta no host, limitada a 127.0.0.1. Na rede do projeto, os endereços são `mongodb:27017` e `message_broker:5672`. Não há painel administrativo publicado. Para inspecionar o broker, use `docker compose exec message_broker rabbitmqctl list_users`. Os estados dos contêineres não comprovam o fluxo de pedidos.
 
@@ -131,8 +131,8 @@ Os dois processos leem o mesmo conjunto de variáveis de ambiente na inicializa�
 | MONGODB_COLLECTION | orders | Até 170 caracteres, sem prefixo system. |
 | RABBITMQ_URL | Obrigatória | amqp ou amqps, com um único host |
 | RABBITMQ_QUEUE | orders.processing | Até 255 caracteres, sem prefixo amq. e diferente de orders.dead-letter |
-| WORKER_PROCESSING_DELAY | 2s | Duração reservada para a futura simulação |
-| SHUTDOWN_TIMEOUT | 10s | Prazo para encerrar o servidor HTTP |
+| WORKER_PROCESSING_DELAY | 2s | Espera cancelável por pedido |
+| SHUTDOWN_TIMEOUT | 10s | Prazo de encerramento HTTP ou de conclusão da entrega atual |
 | LOG_LEVEL | INFO | DEBUG, INFO, WARN ou ERROR, sem distinção de maiúsculas |
 
 Os padrões se aplicam somente a variáveis ausentes. Valores vazios ou inválidos interrompem a inicialização com código 1. Use durações positivas com unidade, como `500ms` ou `5s`. Os nomes de banco, coleção e fila aceitam letras ASCII, dígitos, hífen, sublinhado e, quando permitido, ponto. A validação das URLs é sintática e parcial. O Ping e a criação do índice verificam o acesso ao MongoDB na inicialização.
@@ -153,7 +153,13 @@ go vet ./...
 
 A entrada de criação contém apenas `product` e `quantity`. O nome deve ter de 1 a 200 pontos de código Unicode após a remoção dos espaços externos. A quantidade deve ser um inteiro positivo de 64 bits. O servidor gera o UUID v4, o status CRIADO e a data UTC. O MongoDB armazena `created_at` como BSON Date, um inteiro de 64 bits com os milissegundos desde 1970-01-01T00:00:00Z. O domínio trunca o instante para essa precisão antes de gravar.
 
-A conclusão usa uma atualização atômica de CRIADO para PROCESSADO. PROCESSANDO pertence à futura mensagem. Repetir a conclusão de um pedido já processado resulta em sucesso sem alterar o documento.
+O Worker registra CRIADO → PROCESSANDO → PROCESSADO com atualizações condicionais por identificador e estado anterior. A resposta 201 descreve o estado inicial. O primeiro GET já pode mostrar PROCESSANDO. Repita o GET após dois segundos para observar PROCESSADO. O tempo na fila depende da quantidade de pedidos anteriores.
+
+Uma entrega já concluída recebe ACK sem executar a simulação novamente. Se o pedido estiver em PROCESSANDO, o Worker repete a espera. Consumidores concorrentes podem simular o mesmo pedido, mas apenas uma atualização muda o estado final.
+
+O campo interno processing_due_at guarda o instante previsto para o fim da simulação. A cada dez segundos, uma rotina conclui pedidos ainda em PROCESSANDO cujo prazo venceu há pelo menos dez segundos. Essa recuperação cobre interrupções mesmo sem mensagem disponível e não remove a evidência da DLQ. Ela depende de um Worker e do banco disponíveis. O tempo decorrido só comprova a conclusão porque o exercício simula uma espera. Operações externas exigiriam outra estratégia.
+
+Ao receber SIGINT ou SIGTERM, o Worker deixa de iniciar entregas e permite que a atual termine dentro de SHUTDOWN_TIMEOUT. Ao esgotar o prazo, cancela a espera e fecha o canal sem confirmar trabalho incompleto. Reserve tempo adicional para fechar os recursos ao ajustar o stop_grace_period do Compose.
 
 ## Teste de integração com MongoDB
 

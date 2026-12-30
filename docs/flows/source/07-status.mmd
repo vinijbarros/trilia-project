@@ -1,0 +1,10 @@
+stateDiagram-v2
+ [*] --> CRIADO
+ CRIADO --> PROCESSANDO: Início atômico
+ PROCESSANDO --> PROCESSADO: Fim da simulação ou recuperação
+ PROCESSADO --> [*]
+ note right of PROCESSANDO
+ Reentrega repete a espera.
+ O prazo permite recuperar
+ uma simulação interrompida.
+ end note

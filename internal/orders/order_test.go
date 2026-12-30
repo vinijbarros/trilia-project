@@ -61,7 +61,7 @@ func TestTransitions(t *testing.T) {
 	statuses := []Status{StatusCreated, StatusProcessing, StatusProcessed, "UNKNOWN"}
 	for _, from := range statuses {
 		for _, to := range statuses {
-			if from.CanTransitionTo(to) != (from == "CRIADO" && to == "PROCESSADO") {
+			if from.CanTransitionTo(to) != ((from == "CRIADO" && to == "PROCESSANDO") || (from == "PROCESSANDO" && to == "PROCESSADO")) {
 				t.Errorf("unexpected transition policy: %s to %s", from, to)
 			}
 		}

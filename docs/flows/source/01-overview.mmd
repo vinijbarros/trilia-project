@@ -1,0 +1,11 @@
+flowchart LR
+ C[Cliente] -->|POST /orders| A[API Go]
+ A -->|1. Grava CRIADO| M[(MongoDB)]
+ A -->|2. Publica PROCESSANDO| R[RabbitMQ]
+ R -->|3. Confirma publicação| A
+ A -->|4. HTTP 201| C
+ R -->|Entrega| W[Worker Go]
+ W -->|Grava PROCESSANDO| M
+ W -->|Espera 2 segundos| W
+ W -->|Grava PROCESSADO| M
+ W -->|ACK| R

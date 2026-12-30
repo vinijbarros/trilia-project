@@ -1,0 +1,25 @@
+sequenceDiagram
+ participant C as Cliente
+ participant A as API
+ participant M as MongoDB
+ participant R as RabbitMQ
+ C->>A: POST /orders
+ A->>A: Validar Content-Type e JSON
+ A->>A: Validar domínio
+ A->>A: Gerar UUID v4 e data UTC
+ A->>M: Inserir CRIADO e publication_pending=true
+ alt Falha de persistência
+ M-->>A: Erro
+ A-->>C: HTTP 503
+ else Persistência confirmada
+ M-->>A: Sucesso
+ A->>R: Publicar PROCESSANDO
+ alt Publicação confirmada e roteada
+ R-->>A: Confirmação positiva
+ A->>M: Tentar definir publication_pending=false
+ A-->>C: HTTP 201
+ else Falha ou confirmação incerta
+ A->>A: Registrar erro e order_id
+ A-->>C: HTTP 503
+ end
+ end

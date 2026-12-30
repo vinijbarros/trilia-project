@@ -74,7 +74,7 @@ func TestRabbitMQIntegration(t *testing.T) {
 	done := make(chan error, 1)
 	attempts := map[string]int{}
 	go func() {
-		done <- b.Consume(consumeCtx, slog.Default(), func(_ context.Context, m orders.ProcessingMessage) error {
+		done <- b.Consume(consumeCtx, consumeCtx, slog.Default(), func(_ context.Context, m orders.ProcessingMessage) error {
 			attempts[m.OrderID]++
 			if m.OrderID == retryID && attempts[m.OrderID] == 2 {
 				return nil
@@ -112,7 +112,7 @@ func TestRabbitMQIntegration(t *testing.T) {
 	}
 	interruptedCtx, interrupt := context.WithCancel(ctx)
 	defer interrupt()
-	err = b.Consume(interruptedCtx, slog.Default(), func(context.Context, orders.ProcessingMessage) error {
+	err = b.Consume(interruptedCtx, interruptedCtx, slog.Default(), func(context.Context, orders.ProcessingMessage) error {
 		interrupt()
 		return context.Canceled
 	})

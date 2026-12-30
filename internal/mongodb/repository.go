@@ -108,12 +108,47 @@ func (r *Repository) FindByID(ctx context.Context, id string) (orders.Order, err
 	return o, nil
 }
 
+func (r *Repository) StartProcessing(ctx context.Context, id string, delay time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	due := bson.M{"$add": bson.A{"$$NOW", delay.Milliseconds()}}
+	result, err := r.collection.UpdateOne(ctx,
+		bson.M{"order_id": id, "status": orders.StatusCreated},
+		mongo.Pipeline{bson.D{{Key: "$set", Value: bson.M{"status": orders.StatusProcessing, "processing_due_at": due}}}})
+	if err != nil {
+		return failure(ctx, "order start failed")
+	}
+	if result.MatchedCount == 0 {
+		return orders.ErrTransition
+	}
+	return nil
+}
+
+func completion() bson.M {
+	return bson.M{"$set": bson.M{"status": orders.StatusProcessed}, "$unset": bson.M{"processing_due_at": ""}}
+}
+
+// A recuperação por prazo só é válida porque a simulação não tem efeitos externos.
+func (r *Repository) RecoverOverdue(ctx context.Context) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	cutoff := bson.M{"$subtract": bson.A{"$$NOW", (10 * time.Second).Milliseconds()}}
+	result, err := r.collection.UpdateMany(ctx, bson.M{
+		"status":            orders.StatusProcessing,
+		"processing_due_at": bson.M{"$type": "date"},
+		"$expr":             bson.M{"$lte": bson.A{"$processing_due_at", cutoff}},
+	}, completion())
+	if err != nil {
+		return 0, failure(ctx, "order recovery failed")
+	}
+	return result.ModifiedCount, nil
+}
+
 func (r *Repository) MarkProcessed(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	result, err := r.collection.UpdateOne(ctx,
-		bson.M{"order_id": id, "status": orders.StatusCreated},
-		bson.M{"$set": bson.M{"status": orders.StatusProcessed}})
+		bson.M{"order_id": id, "status": orders.StatusProcessing}, completion())
 	if err != nil {
 		return failure(ctx, "order completion failed")
 	}

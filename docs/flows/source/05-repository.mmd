@@ -1,0 +1,8 @@
+flowchart TD
+ A[API] --> B[OrderRepository]
+ W[Worker] --> B
+ B -.->|Implementação| R[Repositório MongoDB]
+ R --> M[(MongoDB)]
+ A --> D[Domínio de pedidos]
+ W --> D
+ R --> D

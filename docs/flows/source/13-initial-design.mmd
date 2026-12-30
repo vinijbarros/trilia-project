@@ -1,0 +1,23 @@
+sequenceDiagram
+ participant C as Cliente
+ participant A as API em Go
+ participant M as MongoDB
+ participant R as RabbitMQ
+ participant W as Worker em Go
+ C->>A: POST /orders
+ A->>M: Insere pedido com status CRIADO
+ M-->>A: Confirma a inserção
+ A->>R: Publica order_id e PROCESSANDO
+ alt Mensagem encaminhada à fila e publicação confirmada
+ R-->>A: Confirmação positiva sem devolução
+ A-->>C: 201 com order_id
+ else Devolução, rejeição ou tempo de espera esgotado
+ A-->>C: 503 se a conexão estiver ativa
+ end
+ opt Entrega da mensagem independentemente do resultado HTTP
+ R->>W: Entrega o evento do pedido
+ W->>W: Valida e aguarda dois segundos
+ W->>M: Altera para PROCESSADO se ainda estiver CRIADO
+ M-->>W: Atualização concluída ou conclusão anterior verificada
+ W->>R: Confirma o consumo
+ end

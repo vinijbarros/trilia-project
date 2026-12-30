@@ -73,6 +73,18 @@ func TestRepositoryIntegration(t *testing.T) {
 	if !raw.Lookup("publication_pending").Boolean() {
 		t.Fatal("missing pending marker")
 	}
+	if err := r.MarkProcessed(ctx, id); err != orders.ErrTransition {
+		t.Fatal("skipped processing")
+	}
+	if err := r.StartProcessing(ctx, id, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.FindByID(ctx, id); err != nil || got.Status != orders.StatusProcessing {
+		t.Fatal("processing not persisted")
+	}
+	if n, err := r.RecoverOverdue(ctx); err != nil || n != 0 {
+		t.Fatalf("premature recovery: %d %v", n, err)
+	}
 	results := make(chan error, 8)
 	for i := 0; i < cap(results); i++ {
 		go func() { results <- r.MarkProcessed(ctx, id) }()
@@ -96,13 +108,29 @@ func TestRepositoryIntegration(t *testing.T) {
 	if err := r.Insert(ctx, o); err != orders.ErrTransition {
 		t.Error("accepted processed order")
 	}
-	if _, err := r.collection.UpdateOne(ctx, bson.M{"order_id": id}, bson.M{"$set": bson.M{"status": orders.StatusProcessing}}); err != nil {
+	if err := r.StartProcessing(ctx, id, time.Second); err != orders.ErrTransition {
+		t.Fatal("accepted regression")
+	}
+	stale, err := orders.New(orders.CreateInput{Product: "stale", Quantity: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Insert(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.StartProcessing(ctx, stale.OrderID, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.collection.UpdateOne(ctx, bson.M{"order_id": stale.OrderID}, bson.M{"$set": bson.M{"processing_due_at": time.Unix(1, 0)}}); err != nil {
 		t.Fatal("fixture failed")
 	}
-	if err := r.MarkProcessed(ctx, id); err != orders.ErrTransition {
-		t.Fatalf("unexpected status: %v", err)
+	if n, err := r.RecoverOverdue(ctx); err != nil || n != 1 {
+		t.Fatalf("recovery: %d %v", n, err)
 	}
-	if got, err := r.FindByID(ctx, id); err != nil || got.Status != orders.StatusProcessing {
-		t.Error("invalid transition changed stored status")
+	if got, err := r.FindByID(ctx, stale.OrderID); err != nil || got.Status != orders.StatusProcessed {
+		t.Fatal("failed to recover")
+	}
+	if n, err := r.RecoverOverdue(ctx); err != nil || n != 0 {
+		t.Fatal("repeated recovery")
 	}
 }
