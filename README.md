@@ -90,7 +90,7 @@ A criação de usuários ocorre em volumes novos. Alterar as variáveis depois n
 
 ## Execução direta dos binários
 
-Use Go 1.25 ou superior e acesso ao RabbitMQ 4.3 e a um MongoDB com permissão para criar índices. O MongoDB do Compose não publica porta no host. Para executar fora do Compose, ajuste MONGODB_URI e RABBITMQ_URL em uma cópia local de .env.example e carregue essa cópia. A partir da raiz do projeto, compile os dois executáveis com Bash.
+Use Go 1.27.5 ou superior e acesso ao RabbitMQ 4.3 e a um MongoDB com permissão para criar índices. O MongoDB do Compose não publica porta no host. Para executar fora do Compose, ajuste MONGODB_URI e RABBITMQ_URL em uma cópia local de .env.example e carregue essa cópia. A partir da raiz do projeto, compile os dois executáveis com Bash.
 
 ```bash
 go build -o bin/ ./cmd/...
@@ -143,7 +143,7 @@ Os pontos de entrada ficam em `cmd/api` e `cmd/worker`. O pacote `internal/confi
 
 ### Testes unitários e qualidade
 
-Na raiz do projeto, com Go 1.25 ou superior, execute os comandos abaixo. O detector de corridas exige uma plataforma compatível, CGO e compilador C. A suíte padrão dispensa Docker quando as variáveis de integração não estão habilitadas.
+Na raiz do projeto, com Go 1.27.5 ou superior, execute os comandos abaixo. O detector de corridas exige uma plataforma compatível, CGO e compilador C. A suíte padrão dispensa Docker quando as variáveis de integração não estão habilitadas.
 
 ```bash
 gofmt -w cmd internal tests
@@ -242,3 +242,15 @@ Com o Compose em execução e Go instalado em Linux, execute na raiz do projeto.
 CGO_ENABLED=0 go test -c -o bin/rabbitmq.test ./internal/rabbitmq
 docker compose run --rm --no-deps -e RABBITMQ_INTEGRATION=1 -v "$PWD/bin/rabbitmq.test:/rabbitmq.test:ro" --entrypoint /rabbitmq.test api_service -test.v -test.timeout=40s
 ```
+
+## Revisão de segurança e integração contínua
+
+O workflow em `.github/workflows/ci.yml` verifica formatação, módulos, vet, testes, corridas, build e vulnerabilidades Go em pushes e pull requests. Em pull requests também executa TestCompose em um projeto descartável. Para reproduzir a análise Go localmente, execute `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...` com acesso à base pública.
+
+Use o Compose apenas em uma máquina de desenvolvimento confiável. A conta do RabbitMQ é compartilhada pelos dois processos e mantém permissões amplas no vhost. O broker limita mensagens a 64 KiB. O Worker valida eventos de até 1 KiB. O MongoDB exige leituras do primário e escritas confirmadas.
+
+Novos volumes do broker criam o usuário sem tags administrativas. Em volumes antigos, confira as tags com `docker compose exec message_broker rabbitmqctl list_users`. Se a conta trilia servir exclusivamente a este projeto e puder ficar sem tags, remova-as com `docker compose exec message_broker rabbitmqctl set_user_tags trilia`. Confira novamente a lista. Preserve os volumes.
+
+Em caso de bloqueio AMQP prolongado, a API interrompe a conexão compartilhada após dez segundos de operação. Verifique o reinício dos executáveis, as publicações pendentes e a DLQ. Após esgotar as três tentativas de reinício, restaure as dependências e execute `docker compose up -d`. Repetir um POST pode criar outro pedido.
+
+Na revisão de 31/12/2026, o Trivy encontrou alertas altos nas imagens de infraestrutura e do compilador e um crítico na biblioteca TLS embutida no gosu da imagem MongoDB. Antes de exposição externa, reavalie as imagens e versões corrigidas, use credenciais individuais com privilégios mínimos, TLS, autenticação, autorização, limites de tráfego e monitoramento das filas e pendências. O govulncheck do CI cobre código Go e não substitui uma análise das imagens.

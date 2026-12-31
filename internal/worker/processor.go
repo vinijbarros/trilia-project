@@ -8,14 +8,8 @@ import (
 	"trilia/internal/orders"
 )
 
-type Repository interface {
-	FindByID(context.Context, string) (orders.Order, error)
-	StartProcessing(context.Context, string, time.Duration) error
-	MarkProcessed(context.Context, string) error
-}
-
 type Processor struct {
-	Repo  Repository
+	Repo  orders.OrderRepository
 	Delay time.Duration
 }
 
@@ -30,7 +24,7 @@ func (p Processor) Process(ctx context.Context, msg orders.ProcessingMessage) er
 	if err != nil {
 		return err
 	}
-	if o.Status == orders.StatusCreated {
+	if o.Status.CanTransitionTo(orders.StatusProcessing) {
 		err = p.Repo.StartProcessing(ctx, msg.OrderID, p.Delay)
 		if errors.Is(err, orders.ErrTransition) {
 			// Outra instância pode ter iniciado ou concluído o mesmo pedido.

@@ -10,3 +10,9 @@
 /worker
 *.test
 *.out
+
+.aws/
+*.key
+*.pem
+*.p12
+*.pfx

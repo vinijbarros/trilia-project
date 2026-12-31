@@ -54,6 +54,16 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- broker.Consume(ctx, work, logger, processor.Process) }()
+	abortConsumer := func() {
+		stop()
+		cancel()
+		// Aguarda o fechamento do canal sem prolongar indefinidamente a saída.
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			logger.Warn("consumer channel close timed out")
+		}
+	}
 	logger.Info("worker started", "queue", cfg.RabbitMQQueue)
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -61,7 +71,7 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	for {
 		select {
 		case <-closed:
-			cancel()
+			abortConsumer()
 			return errors.New("RabbitMQ connection lost")
 		case err := <-done:
 			if errors.Is(err, context.Canceled) && ctx.Err() != nil {
@@ -88,13 +98,7 @@ func run(cfg config.Config, logger *slog.Logger) error {
 				return err
 			case <-timer.C:
 				logger.Warn("worker shutdown deadline reached")
-				cancel()
-				// Aguarda o fechamento do canal sem prolongar indefinidamente a saída.
-				select {
-				case <-done:
-				case <-time.After(time.Second):
-					logger.Warn("consumer channel close timed out")
-				}
+				abortConsumer()
 				return nil
 			}
 		}
