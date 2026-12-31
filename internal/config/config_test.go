@@ -88,3 +88,20 @@ func TestMissingURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidEndpointAuthority(t *testing.T) {
+	for _, url := range []string{"amqp://broker:123:5672", "amqp://user:secret@broker:123:5672", "amqp://[::1]:0"} {
+		if _, err := fromMap(map[string]string{"MONGODB_URI": "mongodb://localhost", "RABBITMQ_URL": url}); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Error("invalid broker address must be rejected without credentials")
+		}
+	}
+}
+
+func TestLogLevels(t *testing.T) {
+	for name, want := range map[string]slog.Level{"Debug": slog.LevelDebug, "info": slog.LevelInfo, "WARN": slog.LevelWarn, "error": slog.LevelError} {
+		c, err := fromMap(map[string]string{"MONGODB_URI": "mongodb://[::1]:27017", "RABBITMQ_URL": "amqps://[::1]:5671", "LOG_LEVEL": name})
+		if err != nil || c.LogLevel != want {
+			t.Errorf("level %q: got %v, err %v", name, c.LogLevel, err)
+		}
+	}
+}

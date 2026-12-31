@@ -1,6 +1,5 @@
 /AGENTS.md
 /docs/ARCHITECTURE.md
-/docs/DECISIONS.md
 
 .env
 .env.*
@@ -10,3 +9,9 @@
 /worker
 *.test
 *.out
+
+.aws/
+*.key
+*.pem
+*.p12
+*.pfx

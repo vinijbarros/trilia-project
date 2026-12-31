@@ -12,9 +12,10 @@ import (
 const timeout = 5 * time.Second
 
 type Broker struct {
-	conn  *amqp.Connection
-	queue string
-	slots chan struct{}
+	conn   *amqp.Connection
+	socket net.Conn
+	queue  string
+	slots  chan struct{}
 }
 
 func Open(ctx context.Context, url, queue string) (*Broker, error) {
@@ -25,6 +26,7 @@ func open(ctx context.Context, url, queue, dead string) (*Broker, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var stop func() bool
+	var transport net.Conn
 	conn, err := amqp.DialConfig(url, amqp.Config{
 		Heartbeat: 10 * time.Second,
 		Dial: func(network, address string) (net.Conn, error) {
@@ -33,11 +35,15 @@ func open(ctx context.Context, url, queue, dead string) (*Broker, error) {
 				return nil, err
 			}
 			// O prazo também abrange a negociação AMQP e as chamadas síncronas de configuração das filas.
+			transport = socket
 			stop = context.AfterFunc(ctx, func() { socket.Close() })
 			return socket, nil
 		},
 	})
 	if err != nil {
+		if transport != nil {
+			transport.Close()
+		}
 		return nil, errors.New("RabbitMQ connection failed")
 	}
 	defer stop()
@@ -65,7 +71,7 @@ func open(ctx context.Context, url, queue, dead string) (*Broker, error) {
 		conn.CloseDeadline(time.Now().Add(timeout))
 		return nil, errors.New("RabbitMQ queue setup failed")
 	}
-	return &Broker{conn: conn, queue: queue, slots: make(chan struct{}, 8)}, nil
+	return &Broker{conn: conn, socket: transport, queue: queue, slots: make(chan struct{}, 8)}, nil
 }
 
 func (b *Broker) NotifyClose() <-chan *amqp.Error {

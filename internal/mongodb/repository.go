@@ -8,6 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"trilia/internal/orders"
 )
 
@@ -18,10 +19,12 @@ type Repository struct {
 	collection *mongo.Collection
 }
 
-var _ orders.OrderRepository = (*Repository)(nil)
-
 func Open(ctx context.Context, uri, database, collection string) (*Repository, error) {
-	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetTimeout(operationTimeout))
+	opts := options.Client().ApplyURI(uri).SetTimeout(operationTimeout)
+	if !opts.WriteConcern.Acknowledged() || (opts.ReadPreference != nil && opts.ReadPreference.Mode() != readpref.PrimaryMode) {
+		return nil, errors.New("MongoDB requires acknowledged writes and primary reads")
+	}
+	client, err := mongo.Connect(opts)
 	if err != nil {
 		return nil, errors.New("invalid MongoDB connection settings")
 	}

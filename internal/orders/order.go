@@ -41,7 +41,6 @@ type Order struct {
 }
 
 type OrderRepository interface {
-	Insert(context.Context, Order) error
 	FindByID(context.Context, string) (Order, error)
 	StartProcessing(context.Context, string, time.Duration) error
 	MarkProcessed(context.Context, string) error

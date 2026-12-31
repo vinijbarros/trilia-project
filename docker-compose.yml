@@ -58,6 +58,7 @@ services:
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: trilia
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit default_user_tags [] max_message_size 65536"
       RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:-dev-rabbit}"
     volumes:
       - rabbit_data:/var/lib/rabbitmq

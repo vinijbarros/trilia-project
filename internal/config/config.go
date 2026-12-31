@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -116,6 +117,9 @@ func validURL(raw, scheme, alternateScheme string) bool {
 		return false
 	}
 	if u.Port() != "" {
+		if _, _, err := net.SplitHostPort(u.Host); err != nil {
+			return false
+		}
 		port, err := strconv.ParseUint(u.Port(), 10, 16)
 		if err != nil || port == 0 || u.Scheme == "mongodb+srv" {
 			return false

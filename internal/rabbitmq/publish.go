@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"trilia/internal/orders"
@@ -30,6 +31,9 @@ func (b *Broker) Publish(ctx context.Context, m orders.ProcessingMessage) error 
 	result := make(chan error, 1)
 	go func() {
 		defer func() { <-b.slots }()
+		// O cancelamento HTTP isolado não deve interromper outras publicações.
+		watchdog := time.AfterFunc(2*timeout, func() { b.socket.Close() })
+		defer watchdog.Stop()
 		result <- b.publish(ctx, body)
 	}()
 	select {

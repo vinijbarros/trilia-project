@@ -134,3 +134,16 @@ func TestRepositoryIntegration(t *testing.T) {
 		t.Fatal("repeated recovery")
 	}
 }
+
+func TestRejectUnsafeConsistencyOptions(t *testing.T) {
+	for _, option := range []string{"w=0", "readPreference=secondaryPreferred"} {
+		t.Run(option, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err := Open(ctx, "mongodb://localhost/?"+option, "test", "orders")
+			if err == nil || err.Error() != "MongoDB requires acknowledged writes and primary reads" {
+				t.Fatalf("expected unsafe settings to be rejected before dialing, got %v", err)
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/uuid"
 	"trilia/internal/orders"
@@ -172,4 +173,38 @@ func TestRoutes(t *testing.T) {
 	s.request(t, "GET", "/ready", "", "", 503)
 	s.request(t, "GET", id, "", "", 503)
 	s.request(t, "GET", "/health", "", "", 200)
+}
+
+type waitingPublisher struct{ confirmed chan struct{} }
+
+func (waitingPublisher) Connected() bool { return true }
+func (p waitingPublisher) Publish(ctx context.Context, _ orders.ProcessingMessage) error {
+	select {
+	case <-p.confirmed:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestWaitForConfirmation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		repo := new(stub)
+		broker := waitingPublisher{confirmed: make(chan struct{})}
+		handler := New(repo, broker, slog.Default())
+		req := httptest.NewRequest("POST", "/orders", strings.NewReader(valid))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		w.Code = 0
+		go handler.ServeHTTP(w, req)
+		synctest.Wait()
+		if !orders.ValidID(repo.order.OrderID) || w.Code != 0 || w.Body.Len() != 0 || repo.marked != "" {
+			t.Error("request must remain pending until broker confirmation")
+		}
+		close(broker.confirmed)
+		synctest.Wait()
+		if w.Code != 201 || repo.marked != repo.order.OrderID {
+			t.Error("confirmed publication did not complete creation")
+		}
+	})
 }

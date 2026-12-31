@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"trilia/internal/orders"
@@ -104,4 +105,32 @@ func TestInterruptedProcessing(t *testing.T) {
 	if err := p.Process(t.Context(), msg); err != nil || f.status != orders.StatusProcessed {
 		t.Fatal("redelivery did not recover order")
 	}
+}
+
+func TestProcessingDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeRepo{status: orders.StatusCreated}
+		p := Processor{Repo: f, Delay: 2 * time.Second}
+		done := make(chan error, 1)
+		go func() {
+			done <- p.Process(t.Context(), orders.ProcessingMessage{OrderID: id, Status: orders.StatusProcessing})
+		}()
+		synctest.Wait()
+		if f.status != orders.StatusProcessing {
+			t.Fatal("processing not visible before delay")
+		}
+		time.Sleep(2*time.Second - time.Nanosecond)
+		synctest.Wait()
+		if f.status != orders.StatusProcessing {
+			t.Fatal("order completed too early")
+		}
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		if f.status != orders.StatusProcessed {
+			t.Fatal("order did not complete at deadline")
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
