@@ -217,6 +217,6 @@ Uma auditoria anterior identificou pacotes vulneráveis nas imagens de infraestr
 
 ## Decisões técnicas e melhorias futuras
 
-O [guia técnico](docs/TECHNICAL_WALKTHROUGH.md) explica a escolha de um único módulo Go, o uso da biblioteca HTTP padrão, as atualizações condicionais do MongoDB e o modelo de entrega do RabbitMQ. Os registros detalhados ficam nos arquivos locais `docs/DECISIONS.md` e `docs/ARCHITECTURE.md`, fora do Git.
+Consulte as [decisões técnicas](docs/DECISIONS.md) para entender os motivos de cada escolha, os benefícios, as alternativas consideradas e as limitações da solução.
 
 Para produção, priorize autenticação, TLS, credenciais com privilégios mínimos, imagens corrigidas, cópias de segurança, monitoramento das filas e testes de recuperação em caso de falha. Considere chaves de idempotência HTTP e um publicador que reconcilie automaticamente os documentos pendentes. Operações com efeitos externos exigiriam uma estratégia própria de deduplicação.
